@@ -89,7 +89,7 @@ class MidtransService
             }
         }
 
-        // Fallback ke Snap untuk e-wallet atau apabila QRIS Core API belum aktif di merchant
+        // Gunakan Snap tanpa membatasi enabled_payments agar Transfer Bank / Virtual Account & E-wallet tampil semua
         $snapResponse = Http::withBasicAuth($serverKey, '')
             ->acceptJson()
             ->post($this->snapBaseUrl(), [
@@ -97,7 +97,6 @@ class MidtransService
                     'order_id' => $midtransOrderId,
                     'gross_amount' => (int) $order->total,
                 ],
-                'enabled_payments' => ['gopay', 'shopeepay', 'other_qris', 'dana', 'ovo'],
                 'customer_details' => [
                     'first_name' => $order->customer_name ?: 'Pelanggan Outlet Bakery',
                     'phone' => $order->whatsapp ?: null,
@@ -105,7 +104,7 @@ class MidtransService
             ]);
 
         $snapData = $snapResponse->json() ?? [];
-        if (! $snapResponse->successful() || empty($snapData['redirect_url'])) {
+        if (! $snapResponse->successful() || empty($snapData['token']) || empty($snapData['redirect_url'])) {
             $errMsg = is_array($snapData['error_messages'] ?? null)
                 ? implode(', ', $snapData['error_messages'])
                 : ($snapData['status_message'] ?? 'Gagal membuat transaksi pembayaran Midtrans.');
@@ -119,7 +118,7 @@ class MidtransService
             'midtrans_order_id' => $midtransOrderId,
             'transaction_status' => 'pending',
             'gross_amount' => (int) $order->total,
-            'snap_token' => $snapData['token'] ?? null,
+            'snap_token' => $snapData['token'],
             'redirect_url' => $snapData['redirect_url'],
             'raw_payload' => $snapData,
         ]);

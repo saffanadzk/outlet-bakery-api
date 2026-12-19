@@ -6,6 +6,7 @@ use App\Models\Inventori;
 use App\Models\Produk;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 class BakeryApiTest extends TestCase
@@ -188,5 +189,55 @@ class BakeryApiTest extends TestCase
             'email' => 'kasir.sore@outletbakery.id',
             'password' => 'kasir456',
         ])->assertStatus(403);
+    }
+
+    public function test_midtrans_snap_allows_all_payment_methods_and_returns_snap_token(): void
+    {
+        config()->set('services.midtrans.server_key', 'SB-Mid-server-test-key');
+        config()->set('services.midtrans.is_production', false);
+
+        Http::fake([
+            'https://app.sandbox.midtrans.com/snap/v1/transactions' => Http::response([
+                'token' => 'snap-token-123',
+                'redirect_url' => 'https://app.sandbox.midtrans.com/snap/v2/vtweb/snap-token-123',
+            ], 201),
+        ]);
+
+        $login = $this->postJson('/api/v1/auth/login', [
+            'email' => 'pelanggan@outletbakery.id',
+            'password' => 'pelanggan123',
+        ]);
+        $token = $login->json('token');
+        $product = Produk::where('slug', 'choco-pull-apart')->firstOrFail();
+
+        $orderRes = $this->withToken($token)->postJson('/api/v1/orders', [
+            'customer_name' => 'Siti Rahma',
+            'whatsapp' => '081234567890',
+            'receive_method' => 'pickup',
+            'time_slot' => '16.00-17.00',
+            'payment_method' => 'E-wallet',
+            'items' => [['produk_id' => $product->id, 'qty' => 1]],
+        ]);
+
+        $orderRes->assertStatus(201)
+            ->assertJsonPath('snap_token', 'snap-token-123')
+            ->assertJsonPath('redirect_url', 'https://app.sandbox.midtrans.com/snap/v2/vtweb/snap-token-123')
+            ->assertJsonPath('order.latest_payment.snap_token', 'snap-token-123');
+
+        Http::assertSent(function ($request) {
+            return $request->url() === 'https://app.sandbox.midtrans.com/snap/v1/transactions'
+                && ! array_key_exists('enabled_payments', $request->data());
+        });
+
+        $orderId = (int) $orderRes->json('order.id');
+        $createRes = $this->withToken($token)->postJson('/api/v1/payments/midtrans/create', [
+            'order_id' => $orderId,
+            'channel' => 'ewallet',
+        ]);
+
+        $createRes->assertStatus(200)
+            ->assertJsonPath('snap_token', 'snap-token-123')
+            ->assertJsonPath('payment.snap_token', 'snap-token-123')
+            ->assertJsonPath('order.latest_payment.snap_token', 'snap-token-123');
     }
 }

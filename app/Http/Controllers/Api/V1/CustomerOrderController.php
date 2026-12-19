@@ -158,10 +158,11 @@ class CustomerOrderController extends Controller
             return response()->json(['message' => $e->getMessage()], 422);
         }
 
+        $payment = null;
         if ($isDigital) {
             try {
                 $channel = $validated['payment_method'] === 'QRIS' ? 'qris' : 'ewallet';
-                $midtrans->createPayment($order, $channel);
+                $payment = $midtrans->createPayment($order, $channel);
             } catch (RuntimeException $e) {
                 return response()->json([
                     'order' => ApiMapper::order($order->fresh(['items', 'payments', 'transaksi'])),
@@ -172,6 +173,8 @@ class CustomerOrderController extends Controller
 
         return response()->json([
             'order' => ApiMapper::order($order->fresh(['items', 'payments', 'transaksi'])),
+            'snap_token' => $payment?->snap_token,
+            'redirect_url' => $payment?->redirect_url,
         ], 201);
     }
 }

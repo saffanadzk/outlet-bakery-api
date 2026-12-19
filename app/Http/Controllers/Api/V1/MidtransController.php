@@ -41,6 +41,8 @@ class MidtransController extends Controller
         try {
             $payment = $midtrans->createPayment($order, $validated['channel']);
             return response()->json([
+                'snap_token' => $payment->snap_token,
+                'redirect_url' => $payment->redirect_url,
                 'payment' => [
                     'id' => (string) $payment->id,
                     'midtrans_order_id' => $payment->midtrans_order_id,
